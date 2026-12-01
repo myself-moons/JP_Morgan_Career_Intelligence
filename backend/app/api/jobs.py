@@ -54,6 +54,7 @@ def get_or_create_company(db: Session, company_name: str) -> Company:
 def build_job_out(job: JobListing) -> JobOut:
     return JobOut(
         id=job.id,
+        user_id=job.user_id,
         company_id=job.company_id,
         company_name=job.company.name if job.company else "Unknown",
         title=job.title,
@@ -312,6 +313,15 @@ def get_jobs(
     )
 
 
+def _get_accessible_job(db: Session, job_id: int, current_user: User) -> Optional[JobListing]:
+    query = db.query(JobListing).filter(JobListing.id == job_id)
+    if not (is_admin_user(current_user) or not settings.AUTH_REQUIRED):
+        query = query.filter(
+            or_(JobListing.user_id.is_(None), JobListing.user_id == current_user.id)
+        )
+    return query.first()
+
+
 @router.get("/{job_id}", response_model=JobOut, summary="Get single job details")
 def get_job(
     job_id: int,
@@ -319,12 +329,7 @@ def get_job(
     current_user: User = Depends(get_current_user),
 ):
     """Retrieve a single job record including immutable original description (FR-03)."""
-    job = (
-        db.query(JobListing)
-        .filter(JobListing.id == job_id)
-        .filter(or_(JobListing.user_id.is_(None), JobListing.user_id == current_user.id))
-        .first()
-    )
+    job = _get_accessible_job(db, job_id, current_user)
     if not job:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -346,12 +351,7 @@ def update_job(
     current_user: User = Depends(get_current_user),
 ):
     """Update job metadata and description with last-modified timestamp tracking (FR-05)."""
-    job = (
-        db.query(JobListing)
-        .filter(JobListing.id == job_id)
-        .filter(or_(JobListing.user_id.is_(None), JobListing.user_id == current_user.id))
-        .first()
-    )
+    job = _get_accessible_job(db, job_id, current_user)
     if not job:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -400,12 +400,7 @@ def delete_job(
     current_user: User = Depends(get_current_user),
 ):
     """Delete a job record and cascade dependent requirements (FR-06)."""
-    job = (
-        db.query(JobListing)
-        .filter(JobListing.id == job_id)
-        .filter(or_(JobListing.user_id.is_(None), JobListing.user_id == current_user.id))
-        .first()
-    )
+    job = _get_accessible_job(db, job_id, current_user)
     if not job:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

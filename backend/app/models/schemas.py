@@ -44,6 +44,7 @@ class JobOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    user_id: Optional[int] = None
     company_id: int
     company_name: str
     title: str

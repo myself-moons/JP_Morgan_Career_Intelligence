@@ -168,7 +168,18 @@ def test_sync_jpmc_jobs_offline():
         available_after = db.query(JobListing).filter(JobListing.status == "Available").count()
         assert available_after == available_before
 
-        # Test Stale detection: run sync again with only 999001 (999002 removed)
+        # Verify partial fetch (limit < TotalJobsCount) does NOT falsely mark missing jobs as Stale
+        incomplete_page_mock = {
+            "TotalJobsCount": 50,
+            "requisitionList": [MOCK_ORACLE_LIST_DATA["requisitionList"][0]],
+            "details": {"999001": MOCK_ORACLE_LIST_DATA["details"]["999001"]},
+        }
+        res_partial = sync_jpmc_jobs(db, limit=1, mock_data=incomplete_page_mock)
+        assert res_partial["stale"] == 0
+        assert "skipped" in res_partial["message"].lower()
+
+        # Test Stale detection when full feed is fetched (TotalJobsCount == len(requisitionList)):
+        # run sync again with only 999001 (999002 genuinely removed from origin)
         partial_mock = {
             "TotalJobsCount": 1,
             "requisitionList": [MOCK_ORACLE_LIST_DATA["requisitionList"][0]],

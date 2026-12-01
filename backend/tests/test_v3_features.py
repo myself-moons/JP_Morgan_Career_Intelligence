@@ -589,3 +589,102 @@ def test_delete_job_with_extracted_skills_and_scores():
         assert db_verify.query(UserJobAIScore).filter(UserJobAIScore.job_id == job_id).count() == 0
     finally:
         db_verify.close()
+
+
+def test_admin_can_change_any_job_status_while_normal_user_cannot_modify_shared_jobs():
+    """Admin can update status of any job globally; normal user cannot update/delete shared jobs."""
+    from app.core.auth import get_current_user
+    from app.models.entities import Company
+
+    init_db()
+    db = SessionLocal()
+    orig_override = app.dependency_overrides.get(get_current_user)
+    orig_auth_req = settings.AUTH_REQUIRED
+    orig_admins = set(settings.ADMIN_EMAILS)
+    admin_user = None
+    normal_user = None
+    shared_job_id = None
+    custom_job_id = None
+
+    try:
+        company = db.query(Company).filter(Company.name == "JPMorgan Chase").first()
+        if not company:
+            company = Company(name="JPMorgan Chase")
+            db.add(company)
+            db.flush()
+
+        admin_user = User(
+            google_sub="admin-status-sub",
+            email="admin-status@example.com",
+            display_name="Admin User",
+            is_local_dev=0,
+        )
+        normal_user = User(
+            google_sub="normal-status-sub",
+            email="normal-status@example.com",
+            display_name="Normal User",
+            is_local_dev=0,
+        )
+        db.add_all([admin_user, normal_user])
+        db.flush()
+
+        shared_job = JobListing(
+            user_id=None,
+            company_id=company.id,
+            title="Shared Baseline Test Job",
+            role_family="Family B: Analytics, Automation and AI",
+            status="Discovered",
+            original_description="Shared baseline description.",
+        )
+        custom_job = JobListing(
+            user_id=normal_user.id,
+            company_id=company.id,
+            title="Normal User Custom Test Job",
+            role_family="Family B: Analytics, Automation and AI",
+            status="Available",
+            original_description="User custom description.",
+        )
+        db.add_all([shared_job, custom_job])
+        db.commit()
+        shared_job_id = shared_job.id
+        custom_job_id = custom_job.id
+
+        settings.AUTH_REQUIRED = True
+        settings.ADMIN_EMAILS = {"admin-status@example.com"}
+
+        # 1. Normal user CANNOT change shared job status or delete shared job
+        app.dependency_overrides[get_current_user] = lambda: normal_user
+        client = TestClient(app)
+        assert client.put(f"/api/jobs/{shared_job_id}", json={"status": "Available"}).status_code == 403
+        assert client.delete(f"/api/jobs/{shared_job_id}").status_code == 403
+
+        # Normal user CAN change their own custom job's status
+        r_own = client.put(f"/api/jobs/{custom_job_id}", json={"status": "Archived"})
+        assert r_own.status_code == 200
+        assert r_own.json()["status"] == "Archived"
+
+        # 2. Admin CAN change status of any job (shared AND user-owned) to any status
+        app.dependency_overrides[get_current_user] = lambda: admin_user
+        r_shared = client.put(f"/api/jobs/{shared_job_id}", json={"status": "Stale"})
+        assert r_shared.status_code == 200
+        assert r_shared.json()["status"] == "Stale"
+
+        r_any = client.put(f"/api/jobs/{custom_job_id}", json={"status": "Available"})
+        assert r_any.status_code == 200
+        assert r_any.json()["status"] == "Available"
+    finally:
+        settings.AUTH_REQUIRED = orig_auth_req
+        settings.ADMIN_EMAILS = orig_admins
+        if orig_override is not None:
+            app.dependency_overrides[get_current_user] = orig_override
+        else:
+            app.dependency_overrides.pop(get_current_user, None)
+        for jid in (shared_job_id, custom_job_id):
+            if jid is not None:
+                db.query(JobListing).filter(JobListing.id == jid).delete()
+        if admin_user and admin_user.id:
+            db.query(User).filter(User.id == admin_user.id).delete()
+        if normal_user and normal_user.id:
+            db.query(User).filter(User.id == normal_user.id).delete()
+        db.commit()
+        db.close()

@@ -45,12 +45,16 @@ const ROLE_FAMILIES = [
   'Family C: Finance, Credit and Operations',
 ];
 
+const JOB_STATUSES = ['Available', 'Discovered', 'JD unavailable', 'Stale', 'Archived'] as const;
+
 interface JobLibraryProps {
   user?: AuthUser | null;
 }
 
 export const JobLibrary: React.FC<JobLibraryProps> = ({ user }) => {
   const canAdminSync = !user || Boolean(user.is_admin) || user.is_local_dev === 1;
+  const canModifyJob = (job: Job) =>
+    canAdminSync || (job.user_id != null && user != null && job.user_id === user.id);
   const [data, setData] = useState<JobListResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -102,16 +106,15 @@ export const JobLibrary: React.FC<JobLibraryProps> = ({ user }) => {
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
 
-  const handlePromoteToAvailable = async (jobId: number, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
+  const handleStatusChange = async (jobId: number, newStatus: string) => {
     try {
-      await updateJob(jobId, { status: 'Available' });
+      await updateJob(jobId, { status: newStatus });
       await loadJobs();
       if (selectedJob && selectedJob.id === jobId) {
-        setSelectedJob(prev => (prev ? { ...prev, status: 'Available' } : null));
+        setSelectedJob((prev) => (prev ? { ...prev, status: newStatus } : null));
       }
     } catch (err: any) {
-      alert(err?.message || 'Failed to promote job');
+      alert(err?.message || 'Failed to update job status');
     }
   };
 
@@ -591,16 +594,18 @@ export const JobLibrary: React.FC<JobLibraryProps> = ({ user }) => {
                         {job.capture_date && <span>&bull; {formatDateDDMMYYYY(job.capture_date)}</span>}
                       </div>
                     </div>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeleteJob(job.id, job.title);
-                      }}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 shrink-0"
-                      title="Delete listing"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {canModifyJob(job) && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteJob(job.id, job.title);
+                        }}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 shrink-0"
+                        title="Delete listing"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -611,14 +616,22 @@ export const JobLibrary: React.FC<JobLibraryProps> = ({ user }) => {
                     >
                       {job.role_family.split(':')[0]}
                     </span>
-                    {getStatusBadge(job.status)}
-                    {canAdminSync && job.status === 'Discovered' && (
-                      <button
-                        onClick={(e) => handlePromoteToAvailable(job.id, e)}
-                        className="px-2 py-0.5 text-[10px] bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 rounded font-medium"
+                    {canModifyJob(job) ? (
+                      <select
+                        value={job.status}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => handleStatusChange(job.id, e.target.value)}
+                        aria-label={`Change status for ${job.title}`}
+                        className="text-[11px] font-medium px-2 py-0.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       >
-                        Promote
-                      </button>
+                        {JOB_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      getStatusBadge(job.status)
                     )}
                   </div>
                 </div>
@@ -635,7 +648,7 @@ export const JobLibrary: React.FC<JobLibraryProps> = ({ user }) => {
                     <th className="py-3 px-4">Role Family</th>
                     <th className="py-3 px-4">Location</th>
                     <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4">Sections</th>
+                    {canAdminSync && <th className="py-3 px-4">Sections</th>}
                     <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -680,29 +693,36 @@ export const JobLibrary: React.FC<JobLibraryProps> = ({ user }) => {
                         </span>
                       </td>
                       <td className="py-3 px-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">{job.location}</td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          {getStatusBadge(job.status)}
-                          {canAdminSync && job.status === 'Discovered' && (
-                            <button
-                              onClick={(e) => handlePromoteToAvailable(job.id, e)}
-                              className="px-1.5 py-0.5 text-[10px] bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-300 dark:border-emerald-800 rounded font-medium transition"
-                            >
-                              Promote
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {job.responsibilities || job.qualifications ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 rounded">
-                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                            <span>Structured</span>
-                          </span>
+                      <td className="py-3 px-4 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        {canModifyJob(job) ? (
+                          <select
+                            value={job.status}
+                            onChange={(e) => handleStatusChange(job.id, e.target.value)}
+                            aria-label={`Change status for ${job.title}`}
+                            className="text-[11px] font-medium px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          >
+                            {JOB_STATUSES.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
                         ) : (
-                          <span className="text-[11px] text-slate-400">Raw text</span>
+                          getStatusBadge(job.status)
                         )}
                       </td>
+                      {canAdminSync && (
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          {job.responsibilities || job.qualifications ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 rounded">
+                              <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                              <span>Structured</span>
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">Raw text</span>
+                          )}
+                        </td>
+                      )}
                       <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={() => {
@@ -714,13 +734,15 @@ export const JobLibrary: React.FC<JobLibraryProps> = ({ user }) => {
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          onClick={() => handleDeleteJob(job.id, job.title)}
-                          className="p-1 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition"
-                          title="Delete listing"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {canModifyJob(job) && (
+                          <button
+                            onClick={() => handleDeleteJob(job.id, job.title)}
+                            className="p-1 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition"
+                            title="Delete listing"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -756,8 +778,8 @@ export const JobLibrary: React.FC<JobLibraryProps> = ({ user }) => {
               <button
                 onClick={() => setActiveTab('upload')}
                 className={`pb-2 border-b-2 transition flex items-center gap-1.5 ${activeTab === 'upload'
-                    ? 'border-blue-600 text-blue-600 dark:text-blue-400 font-bold'
-                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  ? 'border-blue-600 text-blue-600 dark:text-blue-400 font-bold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
               >
                 <Upload className="w-3.5 h-3.5" />
@@ -766,8 +788,8 @@ export const JobLibrary: React.FC<JobLibraryProps> = ({ user }) => {
               <button
                 onClick={() => setActiveTab('paste')}
                 className={`pb-2 border-b-2 transition flex items-center gap-1.5 ${activeTab === 'paste'
-                    ? 'border-blue-600 text-blue-600 dark:text-blue-400 font-bold'
-                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  ? 'border-blue-600 text-blue-600 dark:text-blue-400 font-bold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
               >
                 <FileText className="w-3.5 h-3.5" />
@@ -1182,8 +1204,8 @@ export const JobLibrary: React.FC<JobLibraryProps> = ({ user }) => {
               <button
                 onClick={() => setDetailTab('structured')}
                 className={`pb-2 border-b-2 transition flex items-center gap-1.5 ${detailTab === 'structured'
-                    ? 'border-blue-600 text-blue-600 dark:text-blue-400 font-bold'
-                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  ? 'border-blue-600 text-blue-600 dark:text-blue-400 font-bold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
               >
                 <ListChecks className="w-3.5 h-3.5" />
@@ -1192,8 +1214,8 @@ export const JobLibrary: React.FC<JobLibraryProps> = ({ user }) => {
               <button
                 onClick={() => setDetailTab('original')}
                 className={`pb-2 border-b-2 transition flex items-center gap-1.5 ${detailTab === 'original'
-                    ? 'border-blue-600 text-blue-600 dark:text-blue-400 font-bold'
-                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  ? 'border-blue-600 text-blue-600 dark:text-blue-400 font-bold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
               >
                 <FileText className="w-3.5 h-3.5" />
@@ -1208,14 +1230,21 @@ export const JobLibrary: React.FC<JobLibraryProps> = ({ user }) => {
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-1.5">
                     <span className="text-slate-600 dark:text-slate-300">Status:</span>
-                    {getStatusBadge(selectedJob.status)}
-                    {canAdminSync && selectedJob.status === 'Discovered' && (
-                      <button
-                        onClick={() => handlePromoteToAvailable(selectedJob.id)}
-                        className="px-2 py-0.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white rounded font-medium transition shadow-sm"
+                    {canModifyJob(selectedJob) ? (
+                      <select
+                        value={selectedJob.status}
+                        onChange={(e) => handleStatusChange(selectedJob.id, e.target.value)}
+                        aria-label={`Change status for ${selectedJob.title}`}
+                        className="text-xs font-medium px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       >
-                        Promote to Available
-                      </button>
+                        {JOB_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      getStatusBadge(selectedJob.status)
                     )}
                   </div>
                   <span

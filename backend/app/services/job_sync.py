@@ -300,17 +300,21 @@ def sync_jpmc_jobs(
         by_title_lower[norm_title] = new_job
         added_jobs.append(new_job)
 
-    # Stale detection: Check jobs previously synced with source_job_id that are now missing from feed
+    # Stale detection: Only flag missing synced jobs as 'Stale' when the full remote feed was queried.
+    # If total_remote_count > len(live_jobs) (e.g. limit=25 out of 60 live postings), un-fetched jobs
+    # may still be active on the origin and must not be falsely flagged Stale.
     stale_jobs: List[JobListing] = []
-    for s_id, job_rec in by_source_id.items():
-        if s_id not in seen_source_ids:
-            if job_rec.status in ("Discovered", "Available"):
-                job_rec.status = "Stale"
-                job_rec.context_note = (
-                    f"{job_rec.context_note or ''}\n[Sync Note] Requisition no longer active in careers feed as of {today_str}."
-                ).strip()
-                job_rec.updated_at = utcnow()
-                stale_jobs.append(job_rec)
+    is_complete_feed = total_remote_count <= len(live_jobs)
+    if is_complete_feed:
+        for s_id, job_rec in by_source_id.items():
+            if s_id not in seen_source_ids:
+                if job_rec.status in ("Discovered", "Available"):
+                    job_rec.status = "Stale"
+                    job_rec.context_note = (
+                        f"{job_rec.context_note or ''}\n[Sync Note] Requisition no longer active in careers feed as of {today_str}."
+                    ).strip()
+                    job_rec.updated_at = utcnow()
+                    stale_jobs.append(job_rec)
 
     if not dry_run:
         db.commit()
@@ -318,6 +322,11 @@ def sync_jpmc_jobs(
         db.rollback()
 
     all_affected = added_jobs + updated_jobs + unchanged_jobs
+    stale_note = (
+        f"{len(stale_jobs)} flagged as stale."
+        if is_complete_feed
+        else f"stale check skipped (partial fetch: {len(live_jobs)} of {total_remote_count} remote postings queried)."
+    )
 
     return {
         "total_found": len(mumbai_jobs),
@@ -330,6 +339,6 @@ def sync_jpmc_jobs(
         "message": (
             f"Sync complete: {len(added_jobs)} new jobs discovered, "
             f"{len(updated_jobs)} backfilled/updated, {len(unchanged_jobs)} verified unchanged, "
-            f"{len(stale_jobs)} flagged as stale."
+            f"{stale_note}"
         ),
     }

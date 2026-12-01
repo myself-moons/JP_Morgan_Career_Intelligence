@@ -26,6 +26,7 @@ export interface AuthUser {
 
 export interface Job {
   id: number;
+  user_id?: number | null;
   company_id: number;
   company_name: string;
   title: string;
