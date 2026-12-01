@@ -60,6 +60,9 @@ export const ExperienceVault: React.FC = () => {
   const [comparing, setComparing] = useState<boolean>(false);
   const [compareError, setCompareError] = useState<string | null>(null);
 
+  // Collapsible Experience Entries
+  const [expandedEntryIds, setExpandedEntryIds] = useState<Record<number, boolean>>({});
+
   // Collapsible Simple Resumes Panel (PDF / DOCX / Text, zero LaTeX)
   const [showResumes, setShowResumes] = useState<boolean>(false);
   const [resumeName, setResumeName] = useState<string>('');
@@ -140,6 +143,10 @@ export const ExperienceVault: React.FC = () => {
     if (!window.confirm('Delete this Experience Vault entry?')) return;
     await deleteVaultEntry(id);
     setEntries((prev) => prev.filter((e) => e.id !== id));
+  };
+
+  const toggleEntryExpanded = (id: number) => {
+    setExpandedEntryIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const toggleJob = (jobId: number) => {
@@ -240,59 +247,96 @@ export const ExperienceVault: React.FC = () => {
             </button>
           </div>
         ) : (
-          entries.map((entry) => (
-            <div
-              key={entry.id}
-              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs space-y-2.5"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">{entry.title}</h3>
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    {entry.organization_or_project && <span>{entry.organization_or_project}</span>}
-                    {entry.contribution_note && (
-                      <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
-                        {entry.contribution_note}
-                      </span>
+          entries.map((entry) => {
+            const isExpanded = !!expandedEntryIds[entry.id];
+            return (
+              <div
+                key={entry.id}
+                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden"
+              >
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => toggleEntryExpanded(entry.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      toggleEntryExpanded(entry.id);
+                    }
+                  }}
+                  aria-expanded={isExpanded}
+                  className="w-full p-4 flex items-start justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer"
+                >
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">{entry.title}</h3>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {entry.organization_or_project && <span>{entry.organization_or_project}</span>}
+                      {entry.contribution_note && (
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
+                          {entry.contribution_note}
+                        </span>
+                      )}
+                      {!isExpanded && entry.skill_tags.length > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-medium">
+                          {entry.skill_tags.length} {entry.skill_tags.length === 1 ? 'skill' : 'skills'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openModal(entry);
+                      }}
+                      className="p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg"
+                      title="Edit"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteEntry(entry.id);
+                      }}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg"
+                      title="Delete"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                    {isExpanded ? (
+                      <ChevronUp className="w-4 h-4 text-slate-400 ml-1" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-slate-400 ml-1" />
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    onClick={() => openModal(entry)}
-                    className="p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg"
-                    title="Edit"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => handleDeleteEntry(entry.id)}
-                    className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg"
-                    title="Delete"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+
+                {isExpanded && (
+                  <div className="p-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                    <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                      {entry.detailed_narrative}
+                    </p>
+
+                    {entry.skill_tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {entry.skill_tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-medium"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-
-              <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-                {entry.detailed_narrative}
-              </p>
-
-              {entry.skill_tags.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {entry.skill_tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-medium"
-                    >
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))
+            );
+          })
         )}
       </section>
 

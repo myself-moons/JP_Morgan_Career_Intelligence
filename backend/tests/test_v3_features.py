@@ -530,3 +530,62 @@ def test_security_lockdown_privilege_boundaries_and_rate_limiting():
         db.close()
         if orig_override is not None:
             app.dependency_overrides[get_current_user] = orig_override
+
+
+def test_delete_job_with_extracted_skills_and_scores():
+    """Deleting a job with extracted JobSkill and UserJobAIScore rows must cascade cleanly without 500."""
+    from app.models.entities import Company, JobSkill, Skill, UserJobAIScore
+
+    init_db()
+    db = SessionLocal()
+    try:
+        company = db.query(Company).filter(Company.name == "JPMorgan Chase").first()
+        if not company:
+            company = Company(name="JPMorgan Chase")
+            db.add(company)
+            db.flush()
+
+        skill = db.query(Skill).filter(Skill.canonical_name == "Python").first()
+        if not skill:
+            skill = Skill(canonical_name="Python", category="Technical")
+            db.add(skill)
+            db.flush()
+
+        job = JobListing(
+            company_id=company.id,
+            title="Test Delete Cascade Role",
+            role_family="Family B: Analytics, Automation and AI",
+            status="Discovered",
+            original_description="Python SQL FastAPI role for cascade delete test.",
+        )
+        db.add(job)
+        db.flush()
+
+        db.add(JobSkill(job_id=job.id, skill_id=skill.id))
+        local_user = db.query(User).first()
+        if local_user:
+            db.add(
+                UserJobAIScore(
+                    user_id=local_user.id,
+                    job_id=job.id,
+                    fit_score=75,
+                    profile_hash="testhash",
+                    model_used="gemini-3.8-flash",
+                )
+            )
+        db.commit()
+        job_id = job.id
+    finally:
+        db.close()
+
+    resp = TestClient(app).delete(f"/api/jobs/{job_id}")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "deleted"
+
+    db_verify = SessionLocal()
+    try:
+        assert db_verify.query(JobListing).filter(JobListing.id == job_id).first() is None
+        assert db_verify.query(JobSkill).filter(JobSkill.job_id == job_id).count() == 0
+        assert db_verify.query(UserJobAIScore).filter(UserJobAIScore.job_id == job_id).count() == 0
+    finally:
+        db_verify.close()

@@ -416,7 +416,15 @@ def delete_job(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Shared baseline JPMorgan Chase postings are read-only.",
         )
+    from app.models.entities import JobSkill, LLMEvaluation, RoadmapItem, UserJobAIScore
+
     deleted_title = job.title
+    db.query(JobSkill).filter(JobSkill.job_id == job_id).delete(synchronize_session=False)
+    db.query(LLMEvaluation).filter(LLMEvaluation.job_id == job_id).delete(synchronize_session=False)
+    db.query(UserJobAIScore).filter(UserJobAIScore.job_id == job_id).delete(synchronize_session=False)
+    db.query(RoadmapItem).filter(RoadmapItem.target_job_id == job_id).update(
+        {RoadmapItem.target_job_id: None}, synchronize_session=False
+    )
     db.delete(job)
     db.commit()
     return {"status": "deleted", "id": job_id, "title": deleted_title}

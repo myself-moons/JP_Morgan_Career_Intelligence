@@ -76,6 +76,7 @@ class JobListing(Base):
     )
 
     company = relationship("Company", back_populates="jobs")
+    extracted_skills = relationship("JobSkill", back_populates="job", cascade="all, delete-orphan")
 
     def __repr__(self):
         return f"<JobListing(id={self.id}, title='{self.title}', family='{self.role_family}', status='{self.status}')>"
@@ -209,7 +210,7 @@ class JobSkill(Base):
         UniqueConstraint("job_id", "skill_id", name="uq_job_skill"),
     )
 
-    job = relationship("JobListing", backref="extracted_skills")
+    job = relationship("JobListing", back_populates="extracted_skills")
     skill = relationship("Skill", back_populates="job_skills")
 
 
